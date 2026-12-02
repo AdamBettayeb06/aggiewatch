@@ -244,6 +244,8 @@ def main():
                     help="ntfy.sh topic (or set the NTFY_TOPIC env var)")
     ap.add_argument("--once", action="store_true",
                     help="check one time and exit (for GitHub Actions / cron)")
+    ap.add_argument("--loop-for", type=int, default=0,
+                    help="with --once: keep checking every --interval seconds for this many seconds")
     ap.add_argument("--state-file", default="state.json",
                     help="where --once remembers which sections were open")
     ap.add_argument("--discord", help="Discord webhook URL")
@@ -289,13 +291,20 @@ def main():
                 state["open"] = saved.get("open", {})
         except (OSError, ValueError):
             pass
-        _, found = check_once(args, term, watches, state)
-        n_open = sum(1 for c in found if state["open"].get(c))
-        print(f"[{ts()}] checked {len(found)} section(s), {n_open} open")
-        new = {"term": term, "open": dict(sorted(state["open"].items()))}
-        with open(args.state_file, "w") as f:
-            json.dump(new, f, indent=1)
-        return
+        deadline = time.time() + max(0, args.loop_for)
+        while True:
+            try:
+                _, found = check_once(args, term, watches, state)
+                n_open = sum(1 for c in found if state["open"].get(c))
+                print(f"[{ts()}] checked {len(found)} section(s), {n_open} open", flush=True)
+                new = {"term": term, "open": dict(sorted(state["open"].items()))}
+                with open(args.state_file, "w") as f:
+                    json.dump(new, f, indent=1)
+            except Exception as e:
+                print(f"[{ts()}] error ({e})", flush=True)
+            if time.time() + interval > deadline:
+                return
+            time.sleep(interval)
 
     if args.status:
         sections, _ = check_once(argparse.Namespace(ntfy=None, discord=None, desktop=False),
