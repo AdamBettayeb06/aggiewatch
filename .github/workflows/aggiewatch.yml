@@ -2,7 +2,7 @@ name: AggieWatch
 
 on:
   schedule:
-    - cron: "*/5 * * * *"   # every 5 minutes (GitHub's minimum; runs can be a few min late)
+    - cron: "*/5 * * * *"   # backup; cron-job.org is the main trigger
   workflow_dispatch:         # lets you click "Run workflow" to test
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@v4
 
@@ -27,7 +27,7 @@ jobs:
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-        run: python aggiewatch.py --once
+        run: python aggiewatch.py --once --loop-for 255 --interval 45
 
       - name: Save state (only if something changed)
         run: |
