@@ -27,7 +27,7 @@ jobs:
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-        run: python aggiewatch.py --once --loop-for 255 --interval 45
+        run: python aggiewatch.py --once --loop-for 290 --interval 20
 
       - name: Save state (only if something changed)
         run: |
