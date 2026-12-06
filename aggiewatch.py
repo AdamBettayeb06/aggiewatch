@@ -19,6 +19,7 @@ Only uses the Python standard library - no pip install needed.
 """
 
 import argparse
+import gzip
 import json
 import os
 import platform
@@ -39,13 +40,17 @@ UA = "AggieWatch/1.0 (personal seat notifier)"
 # ---------------------------------------------------------------- HTTP helpers
 def http_json(url, payload=None, timeout=60):
     data = None
-    headers = {"User-Agent": UA, "Accept": "application/json"}
+    headers = {"User-Agent": UA, "Accept": "application/json",
+               "Accept-Encoding": "gzip"}
     if payload is not None:
         data = json.dumps(payload).encode()
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode())
+        raw = r.read()
+        if r.headers.get("Content-Encoding", "").lower() == "gzip":
+            raw = gzip.decompress(raw)
+        return json.loads(raw.decode())
 
 
 def get_terms():
@@ -153,14 +158,14 @@ def is_open(s):
 
 
 # ---------------------------------------------------------------- notifiers
-def notify(args, title, body):
+def notify(args, title, body, priority="urgent", tags="rotating_light"):
     print(f"\n🔔 {title}\n{body}\n", flush=True)
     if args.ntfy:
         try:
             req = urllib.request.Request(
                 f"https://ntfy.sh/{args.ntfy}", data=body.encode(),
                 headers={"Title": title.encode("ascii", "ignore").decode(),
-                         "Priority": "urgent", "Tags": "rotating_light",
+                         "Priority": priority, "Tags": tags,
                          "Click": CLASS_SEARCH_PAGE})
             urllib.request.urlopen(req, timeout=15).read()
         except Exception as e:
@@ -224,6 +229,11 @@ def check_once(args, term, watches, state):
                        f"{describe(s)}\n{reason} - register in Howdy now!")
             elif was_open is True and not now_open:
                 print(f"[{ts()}] closed again: {describe(s).splitlines()[0]}")
+                if not getattr(args, "no_close_alerts", False):
+                    notify(args, f"Closed: {s['SWV_CLASS_SEARCH_SUBJECT']} "
+                                 f"{s['SWV_CLASS_SEARCH_COURSE']}-{s['SWV_CLASS_SEARCH_SECTION']}",
+                           f"{describe(s)}\nThe seat filled - section is closed again.",
+                           priority="low", tags="x")
             state["open"][crn] = now_open
     return sections, found_any
 
@@ -239,7 +249,7 @@ def main():
     ap.add_argument("--file", "-f", default="watchlist.txt", help="watchlist file")
     ap.add_argument("--term", "-t", help="term code, e.g. 202711 (default: newest College Station term)")
     ap.add_argument("--interval", "-i", type=int, default=90,
-                    help="seconds between checks (default 90; please don't go below 30)")
+                    help="seconds between checks (default 90; minimum 15)")
     ap.add_argument("--ntfy", default=os.environ.get("NTFY_TOPIC") or None,
                     help="ntfy.sh topic (or set the NTFY_TOPIC env var)")
     ap.add_argument("--once", action="store_true",
@@ -250,6 +260,8 @@ def main():
                     help="where --once remembers which sections were open")
     ap.add_argument("--discord", help="Discord webhook URL")
     ap.add_argument("--desktop", action="store_true", help="show desktop notifications")
+    ap.add_argument("--no-close-alerts", action="store_true",
+                    help="don't notify when an open section closes again")
     ap.add_argument("--list-terms", action="store_true", help="print term codes and exit")
     ap.add_argument("--status", action="store_true", help="print current status once and exit")
     ap.add_argument("--test-notify", action="store_true", help="send a test notification and exit")
@@ -275,7 +287,7 @@ def main():
     if not watches:
         sys.exit("Nothing to watch. Add lines to watchlist.txt or use --watch \"ECEN 214\".")
 
-    interval = max(30, args.interval)
+    interval = max(15, args.interval)
     print(f"AggieWatch: {term_desc} ({term}) | watching: "
           f"{', '.join(w['label'] for w in watches)} | every {interval}s")
     if not (args.ntfy or args.discord or args.desktop):
